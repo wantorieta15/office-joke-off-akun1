@@ -32,25 +32,51 @@ ENTRY_SHA256 = "6ebfa6b8bba2f9c9ba33c66d3c80c424fb979b7c0200930a5442d2de4a9940b0
 # Sealed scorer gate for this competition: UTF-8, 1-199 characters,
 # exactly one sentence, not only white space.
 MAX_CHARS = 199
+TERMINATORS = (".", "!", "?")
+
+
+def sentence_count(text):
+    """Count sentence terminators; the entry must hold exactly one."""
+    return sum(text.count(mark) for mark in TERMINATORS)
+
+
+def validate_entry(text):
+    """Check the frozen text against the gate; return its sha256."""
+    problems = []
+    if not 1 <= len(text) <= MAX_CHARS:
+        problems.append("length %d outside gate 1-%d" % (len(text), MAX_CHARS))
+    if not text.strip() or text.strip() != text:
+        problems.append("blank or padded text")
+    if sentence_count(text) != 1 or not text.endswith("."):
+        problems.append("not exactly one sentence")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if digest != ENTRY_SHA256:
+        problems.append("sha256 mismatch: %s" % digest)
+    if problems:
+        raise SystemExit("entry rejected: " + "; ".join(problems))
+    return digest
+
+
+def resolve_output_dir():
+    """The harness sets MAKEFUN_OUTPUT_DIR; default to /output."""
+    return os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+
+
+def write_entry(text):
+    """Validate the text, then write it directly to entry.txt."""
+    digest = validate_entry(text)
+    out_dir = resolve_output_dir()
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "entry.txt")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.chmod(path, 0o644)
+    return path, digest
 
 
 def main():
-    text = ENTRY
-    if not (1 <= len(text) <= MAX_CHARS):
-        raise SystemExit("entry length %d outside gate 1-%d" % (len(text), MAX_CHARS))
-    if text.strip() != text or not text.strip():
-        raise SystemExit("entry must not be blank or padded")
-    if text.count(".") != 1 or not text.endswith("."):
-        raise SystemExit("entry must be exactly one sentence")
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    if digest != ENTRY_SHA256:
-        raise SystemExit("entry sha256 mismatch: %s" % digest)
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.chmod(path, 0o644)
+    path, digest = write_entry(ENTRY)
+    print("wrote %s (%d chars, sha256 %s)" % (path, len(ENTRY), digest))
     return 0
 
 
